@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "trace-data",
+  "description": "Trace the data behind a click, endpoint or function end to end, and see where it wastes work.",
+  "owner": {
+    "name": "OMA (openmotionai)",
+    "url": "https://github.com/openmotionai"
+  },
+  "plugins": [
+    {
+      "name": "trace-data",
+      "description": "One page of function boxes from a click to the database and back, with N+1s, repeated queries, unindexed scans and serial awaits flagged on the box that does them.",
+      "source": "./",
+      "category": "development"
+    }
+  ]
+}

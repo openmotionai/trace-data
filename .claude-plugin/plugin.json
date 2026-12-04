@@ -1,0 +1,13 @@
+{
+  "name": "trace-data",
+  "version": "0.1.0",
+  "description": "Trace what happens to the data behind a click, an endpoint or a function, end to end across frontend, network, backend and database, as one interactive page of function boxes with flags on the waste.",
+  "author": {
+    "name": "OMA (openmotionai)",
+    "url": "https://github.com/openmotionai"
+  },
+  "homepage": "https://github.com/openmotionai/trace-data",
+  "repository": "https://github.com/openmotionai/trace-data",
+  "license": "MIT",
+  "keywords": ["trace", "data-flow", "performance", "n+1", "code-reading", "skills"]
+}

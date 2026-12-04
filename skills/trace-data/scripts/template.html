@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data trace</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --plane: #f5f6f8; --surface: #ffffff; --ink: #1b1f24; --ink-2: #5d6670; --hair: #e2e5e9; --wire: #858e98;
+    --fe: #257de0; --be: #008a17; --data: #ee7fac; --other: #8d96a0;
+    --crit: #dc3c3d; --serious: #f18a59; --low: #fbb315;
+    --crit-tint: #fdecec; --serious-tint: #fdf1ea; --low-tint: #fff5d6;
+    --code-bg: #0f1720; --code-ink: #e3e8ee;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --panel-w: 460px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --plane: #131518; --surface: #1c1f23; --ink: #eceef0; --ink-2: #9aa3ad; --hair: #2d3137; --wire: #646c76;
+      --fe: #338ced; --be: #0aac23; --data: #e24d8b; --other: #6f7882;
+      --crit-tint: #3b2021; --serious-tint: #3b2b21; --low-tint: #3b3320; --code-bg: #0b0f14; }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font: 14px/1.45 var(--sans); color: var(--ink); background: var(--plane); }
+  a { color: inherit; }
+  button { font: inherit; color: inherit; }
+  code, pre, .mono { font-family: var(--mono); font-size: 12px; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .skip:not(:focus) { position: absolute; left: -9999px; }
+
+  header { padding: 16px 28px 12px; border-bottom: 1px solid var(--hair); background: var(--surface); }
+  h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+  .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin-top: 8px; color: var(--ink-2); }
+  .facts b { color: var(--ink); font-weight: 650; }
+  .facts button { border: 0; background: none; padding: 0; cursor: pointer; color: inherit; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .facts [hidden] { display: none; }
+  .sevn { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+  .btn { border: 1px solid var(--hair); background: var(--surface); border-radius: 6px; padding: 3px 10px; cursor: pointer; min-height: 28px; }
+  .btn[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+  .flags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .flags .more { display: contents; }
+  .fchip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--hair); background: var(--surface); border-radius: 6px; padding: 3px 9px 3px 4px; cursor: pointer; font-size: 13px; min-height: 28px; }
+  .fchip.plain { padding: 3px 10px; color: var(--ink-2); }
+  .sev { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
+  .sev.high { background: var(--crit); border-radius: 1px; }
+  .sev.medium { background: var(--serious); }
+  .sev.low { border: 2px solid var(--low); }
+  .drop { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--hair); border-radius: 6px; background: var(--plane); max-width: 980px; font-size: 13px; }
+  .drop[hidden], .more[hidden] { display: none; }
+  .drop ul { margin: 0; padding-left: 18px; }
+  .drop li { margin: 3px 0; }
+  .keys { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; color: var(--ink-2); }
+  .key { display: inline-flex; align-items: center; gap: 8px; }
+  .keys .link { display: inline-block; height: 22px; }
+  .kbox { display: inline-block; width: 22px; height: 14px; border-radius: 4px; border: 1px solid var(--wire); background: var(--surface); flex: none; }
+  .kbox.bg { border: 1px dashed var(--ink-2); background: none; }
+  .kbox.stack { box-shadow: 3px 3px 0 -1px var(--surface), 3px 3px 0 0 var(--wire); }
+  .kbox.gap { border: 1.5px dashed var(--ink-2); background: repeating-linear-gradient(135deg, var(--hair) 0 3px, var(--surface) 3px 6px); }
+  .kbox.ring { border-color: var(--hair); box-shadow: 0 0 0 2px var(--plane), 0 0 0 5px var(--crit); }
+  .tiers { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-left: auto; font-size: 12px; color: var(--ink-2); }
+  .tiers button { border: 0; background: none; padding: 2px 0; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: inherit; min-height: 24px; }
+  .tiers button[aria-pressed="true"] { text-decoration: line-through; }
+  .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; background: var(--c); }
+  .sw[data-tier="other"] { background: none; border: 3px double var(--c); }
+
+  main { padding: 6px 28px 80px; }
+  .diagram { overflow-x: auto; padding: 14px 0 8px; }
+  .seq { display: flex; flex-direction: column; align-items: center; min-width: 200px; }
+  .diagram > .seq { width: max-content; min-width: 100%; }
+
+  .node { position: relative; display: flex; align-items: center; gap: 7px; width: 232px; max-width: 100%; min-height: 30px; padding: 4px 9px 4px 11px;
+    background: var(--surface); border: 1px solid var(--hair); border-left: 4px solid var(--c); border-radius: 6px; cursor: pointer; }
+  .node .lb { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.25; }
+  .node:hover { border-color: var(--wire); border-left-color: var(--c); }
+  .node.entry { border: 2px solid var(--ink); border-left: 4px solid var(--c); }
+  .node.origin, .node.sink { border-radius: 15px; }
+  .node.gap { background: repeating-linear-gradient(135deg, var(--hair) 0 5px, var(--surface) 5px 10px); border: 1.5px dashed var(--ink-2); border-left: 4px solid var(--c); }
+  .node.flagged { width: auto; min-width: 232px; max-width: 360px; }
+  .node.f-high { box-shadow: 0 0 0 2px var(--plane), 0 0 0 5px var(--crit); }
+  .node.f-medium { box-shadow: 0 0 0 2px var(--plane), 0 0 0 4px var(--serious); }
+  .node.f-low::after { content: ""; position: absolute; inset: -5px; border: 2px dashed var(--low); border-radius: 11px; pointer-events: none; }
+  .node[data-tier="other"] { border-left-style: double; border-left-width: 6px; }
+  .node:focus-visible, .node.sel { outline: 2px solid var(--ink); outline-offset: 7px; }
+  .node.sel:not(:focus-visible) { outline-style: dashed; }
+  .glyph { width: 10px; height: 10px; flex: none; border-radius: 50%; display: inline-block; }
+  .glyph.origin { background: var(--ink); }
+  .glyph.sink { border: 2px solid var(--ink); background: radial-gradient(circle, var(--ink) 0 2px, transparent 2.5px); }
+  .pill { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 650; padding: 1px 6px; border-radius: 9px; background: var(--low-tint); color: var(--ink); white-space: nowrap; }
+  .pill.high { background: var(--crit-tint); }
+  .pill.medium { background: var(--serious-tint); }
+  .pill.grows { background: transparent; border: 1px dashed var(--ink-2); font-weight: 600; }
+  .node.mini { min-height: 8px; height: 8px; padding: 0; width: 110px; min-width: 0; border-width: 0 0 0 4px; background: var(--c); opacity: .5; }
+  .node.mini > * { display: none; }
+
+  .link { position: relative; width: 2px; min-height: 16px; background: var(--wire); flex: none; }
+  .link::before { content: ""; position: absolute; left: -11px; right: -11px; top: 0; bottom: 0; }
+  .link.net { width: 3px; background: var(--ink-2); }
+  .link.async { min-height: 22px; background: repeating-linear-gradient(var(--ink-2) 0 5px, transparent 5px 9px); }
+  .link.dot { width: 3px; background: radial-gradient(circle, var(--ink-2) 1.4px, transparent 1.6px) center top / 3px 6px repeat-y; }
+  .link.grow { flex: 1 1 auto; }
+  .aw { position: absolute; left: 50%; top: 50%; width: 9px; height: 12px; transform: translate(-50%, -50%); background: var(--ink); clip-path: polygon(0 0, 100% 0, 50% 50%, 100% 100%, 0 100%, 50% 50%); }
+
+  .grp { display: flex; flex-direction: column; align-items: stretch; }
+  .ghead { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 8px; font-size: 12px; color: var(--ink-2); padding: 2px 6px 4px; }
+  .gname { border: 0; background: none; padding: 2px 5px; font-weight: 600; font-size: 12.5px; color: var(--ink); cursor: pointer; border-radius: 4px; min-height: 24px; }
+  .gname:hover { background: var(--hair); }
+  .bar { height: 4px; background: var(--ink-2); border-radius: 2px; margin: 0 4px; }
+  .grp.bg { border: 1px dashed var(--ink-2); border-radius: 8px; padding: 2px 6px 8px; }
+  .lanes { display: flex; gap: 14px; align-items: stretch; justify-content: center; }
+  .lane { display: flex; flex-direction: column; align-items: center; min-width: 200px; }
+  .lane > .seq { flex: 1; }
+  .grp.folded > .lanes { display: none; }
+  .fold { display: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 5px 6px; max-width: 360px; font-size: 12px; color: var(--ink-2); border: 1px solid var(--wire);
+    border-radius: 6px; padding: 5px 10px; margin-bottom: 3px; align-self: center; cursor: pointer; background: var(--surface); box-shadow: 3px 3px 0 -1px var(--surface), 3px 3px 0 0 var(--wire); }
+  .grp.folded > .fold { display: flex; }
+  .fsum { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+  .strip { display: inline-flex; flex-wrap: wrap; gap: 2px; max-width: 300px; }
+  .strip i { display: block; width: 6px; height: 12px; border-radius: 1.5px; background: var(--c); }
+  .strip i.u { background: repeating-linear-gradient(135deg, var(--ink-2) 0 2px, transparent 2px 4px); box-shadow: inset 0 0 0 1px var(--ink-2); }
+
+  .grp.phase { border: 1px solid var(--hair); border-radius: 10px; padding: 0 10px 10px; }
+  .grp.phase.folded { border-color: transparent; padding: 0; }
+  .grp.phase.folded > .ghead { display: none; }
+  .fold.phase { flex-direction: column; align-items: flex-start; gap: 5px; min-width: 232px; margin: 0; padding: 6px 11px 8px; border-radius: 8px; }
+  .fold .pname { font-size: 13px; font-weight: 650; color: var(--ink); text-align: left; }
+
+  .fork { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-self: stretch; }
+  .fork > .link { grid-column: 2; grid-row: 1; }
+  .seq > .fork:last-child > .link { align-self: start; }
+  .fork > .grp { grid-column: 3; grid-row: 1; justify-self: start; position: relative; margin: 6px 0 6px 24px; }
+  .fork > .grp::before { content: ""; position: absolute; left: -25px; top: 13px; width: 24px; height: 2px; background: repeating-linear-gradient(90deg, var(--ink-2) 0 5px, transparent 5px 9px); }
+  .dia { width: 11px; height: 11px; transform: rotate(45deg); border: 2px solid var(--ink); background: var(--surface); flex: none; display: inline-block; margin: 0 3px; padding: 0; }
+  button.dia { cursor: pointer; }
+  .opts { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+  .opt { border: 1px solid var(--hair); background: var(--surface); border-radius: 6px; padding: 3px 10px; font-size: 12px; cursor: pointer; min-height: 26px; }
+  .opt.sel { border-color: var(--ink); font-weight: 650; }
+  .grp.branch:not(.pick) > .ghead > .opts > .opt:not(.sel) { display: none; }
+  .grp.branch.multi:not(.pick) > .ghead > .opts > .opt.sel::after { content: ""; display: inline-block; margin-left: 7px; vertical-align: 2px; border: 4px solid transparent; border-top-color: currentColor; border-bottom-width: 0; }
+  .grp.branch > .lanes > .lane:not(.sel) { display: none; }
+  .grp.branch.empty:not(.pick) > .ghead > .gname, .grp.branch.empty:not(.pick) > .ghead > .opts, .grp.branch.empty > .lanes, .grp.branch.empty > .fold { display: none; }
+  .grp.branch.empty:not(.pick) > .ghead { padding: 3px 0; }
+  .grp.branch.ends ~ *, .grp.phase.ends ~ * { display: none; }
+
+  #tip { position: fixed; z-index: 15; pointer-events: none; max-width: 380px; background: var(--ink); color: var(--surface); border-radius: 6px; padding: 7px 9px; font-size: 12px; line-height: 1.4; display: none; }
+  #tip .mono { font-size: 11px; opacity: .85; }
+  #panel { position: fixed; top: 0; right: 0; bottom: 0; width: var(--panel-w); max-width: 100vw; background: var(--surface); border-left: 1px solid var(--hair);
+    overflow-y: auto; transform: translateX(100%); transition: transform .18s ease-out; z-index: 20; padding: 16px 20px 40px; }
+  #panel:focus { outline: none; }
+  body.panel-open #panel { transform: none; }
+  #panel h3 { margin: 0 70px 6px 0; font-size: 17px; font-weight: 650; }
+  #panel .x { position: absolute; top: 14px; right: 16px; }
+  #panel .meta { color: var(--ink-2); font-size: 12px; margin: 2px 0; overflow-wrap: anywhere; display: flex; align-items: center; gap: 6px; }
+  #panel details { border-top: 1px solid var(--hair); padding: 8px 0; }
+  #panel summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+  #panel ul { margin: 6px 0 0; padding-left: 18px; }
+  #panel li { margin: 3px 0; }
+  #panel p { margin: 6px 0; }
+  #panel .flag { margin: 8px 0 12px; }
+  #panel .flag details { border: 0; padding: 0; }
+  #panel .flag summary { font-weight: 500; font-size: 12px; color: var(--ink-2); }
+  .fields { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 6px; }
+  .fields code { background: var(--plane); border: 1px solid var(--hair); border-radius: 4px; padding: 0 4px; }
+  pre { background: var(--code-bg); color: var(--code-ink); padding: 8px 10px; border-radius: 6px; overflow: auto; max-height: 340px; margin: 4px 0 8px; white-space: pre-wrap; word-break: break-word; }
+  .src { font-size: 11px; color: var(--ink-2); margin-top: 8px; }
+  table { border-collapse: collapse; font-size: 12px; width: 100%; }
+  td, th { border-bottom: 1px solid var(--hair); padding: 4px 8px; text-align: left; vertical-align: top; }
+  #list { display: none; background: var(--surface); border: 1px solid var(--hair); border-radius: 8px; margin-top: 14px; overflow-x: auto; }
+  body.listmode #list { display: block; }
+  body.listmode #flow { display: none; }
+  body.panel-open #list { margin-right: var(--panel-w); }
+  #list tbody tr { cursor: pointer; }
+  #list tbody tr:hover td { background: var(--plane); }
+  #list tbody tr:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+  #list td:nth-child(2) { font-weight: 600; }
+  #foot details { margin: 30px auto 0; max-width: 980px; color: var(--ink-2); font-size: 13px; }
+  #foot summary { cursor: pointer; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } #panel { transition: none; } }
+  @media (forced-colors: active) {
+    :root { --wire: CanvasText; --hair: CanvasText; }
+    .link, .bar, .sev, .sw, .glyph, .aw, .node, .pill, .kbox, .strip i, .opt.sel, .btn[aria-pressed="true"] { forced-color-adjust: none; }
+  }
+</style>
+</head>
+<body>
+<header id="top"></header>
+<main id="main"><div id="flow"></div><div id="list"></div><div id="foot"></div></main>
+<aside id="panel" tabindex="-1" aria-label="Step details" inert></aside>
+<div id="tip" role="tooltip"></div>
+<script>
+const TRACE = /*TRACE_JSON*/null;
+
+const TIER = {
+  ui: "fe", ui_state: "fe", api_client: "fe", fe_transform: "fe", render: "fe",
+  auth: "be", route: "be", service: "be", serializer: "be", queue: "be", job: "be",
+  db: "data", cache: "data", client_cache: "data",
+  network: "other", gateway: "other", external: "other", config: "other", device: "other",
+};
+const TIER_NAME = { fe: "Frontend", be: "Backend", data: "Data and caches", other: "Network, outside systems, device" };
+const FLAG_SHORT = { n_plus_one: "N+1", repeated_query: "repeat query", dropped_fields: "dropped fields",
+  duplicate_transform: "duplicate work", unindexed_scan: "no index", serial_awaits: "serial waits" };
+const FLAG_NAME = { n_plus_one: "N+1 queries", repeated_query: "Repeated query", dropped_fields: "Dropped fields",
+  duplicate_transform: "Duplicate transform", unindexed_scan: "Unindexed scan", serial_awaits: "Independent awaits run one after another" };
+const SEV = { high: 0, medium: 1, low: 2 };
+const EDGE_TEXT = { call: "Call", network: "Network request", navigation: "Navigation", event: "Event", async_handoff: "Async handoff", cache_read: "Cache read", render: "Render" };
+const EDGE_CLASS = { network: "net", async_handoff: "async", navigation: "dot", render: "dot", event: "dot" };
+const FOLD_OVER = 4, STRIP_MAX = 36;
+let current = null, opener = null, visIds = [], unknownAt = 0;
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === undefined || v === null || v === false) { continue; }
+    if (k === "class") { e.className = v; }
+    else if (k === "text") { e.textContent = v; }
+    else if (k.startsWith("on")) { e.addEventListener(k.slice(2), v); }
+    else { e.setAttribute(k, v); }
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid !== undefined && kid !== null && kid !== false) { e.append(kid); }
+  }
+  return e;
+}
+
+const cut = (s, n) => (s && s.length > n ? s.slice(0, n - 3) + "..." : s);
+const first = (s, n) => cut(((s || "").match(/^[\s\S]*?[.?!](?=\s|$)/) || [s || ""])[0], n || 160);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + "s")}`;
+const sevOf = (f) => f.severity || "medium";
+const bySev = (a, b) => SEV[sevOf(a)] - SEV[sevOf(b)];
+const tierOf = (b) => {
+  const t = TIER[b.layer] || "other";
+  return t === "be" && (TRACE.repos[b.repo] || {}).client ? "fe" : t;
+};
+const swatch = (tier) => el("span", { class: "sw", "data-tier": tier, style: `--c: var(--${tier})` });
+const flagPill = (f, more) => el("span", { class: "pill " + sevOf(f) }, el("span", { class: "sev " + sevOf(f) }), FLAG_SHORT[f.type] || f.type, more ? ` +${more}` : "");
+// Mirrors render.py ends(): a sink or a gap, on the box or on the box it reuses.
+const endsPath = (b) => [b, TRACE.boxes[b.ref] || {}].some(x => x.gap || (x.terminal && x.terminal.end === "sink"));
+// Mirrors render.py ends_in_sink(): only a sink with no found continuation stops the path.
+const stops = (b) => !!(b.terminal && b.terminal.end === "sink" && !(b.terminal.continuations_checked || []).some(c => c.result === "found"));
+const panelOpen = () => document.body.classList.contains("panel-open");
+const unknownBox = (b) => !!(b.gap || b._unconfirmed);
+
+function locUrl(loc, fallbackRepo) {
+  const repo = TRACE.repos[loc.repo || fallbackRepo];
+  if (!repo || !repo.url) { return null; }
+  return `${repo.url}/blob/${repo.sha}/${loc.file}#L${loc.line}`;
+}
+
+function locLink(loc, fallbackRepo) {
+  if (!loc) { return null; }
+  const key = loc.repo || fallbackRepo;
+  const text = `${TRACE.repos[key] ? TRACE.repos[key].name : key}:${loc.file}:${loc.line}`;
+  const url = locUrl(loc, fallbackRepo);
+  return url ? el("a", { class: "mono", href: url, target: "_blank", rel: "noopener", text, onclick: (ev) => ev.stopPropagation() })
+             : el("span", { class: "mono", text });
+}
+
+function showTip(anchor, kids) {
+  const tip = document.getElementById("tip");
+  tip.replaceChildren(...kids.flat(Infinity).filter(Boolean));
+  tip.style.display = "block";
+  const r = anchor.getBoundingClientRect();
+  let x = r.right + 10, y = r.top;
+  if (x + tip.offsetWidth > innerWidth - 8) { x = Math.max(8, r.left - tip.offsetWidth - 10); }
+  if (y + tip.offsetHeight > innerHeight - 8) { y = Math.max(8, innerHeight - tip.offsetHeight - 8); }
+  tip.style.left = x + "px";
+  tip.style.top = y + "px";
+}
+function hideTip() { document.getElementById("tip").style.display = "none"; }
+function withTip(node, kidsFn) {
+  const show = () => showTip(node, kidsFn());
+  node.addEventListener("mouseenter", show);
+  node.addEventListener("mouseleave", hideTip);
+  node.addEventListener("focus", show);
+  node.addEventListener("blur", hideTip);
+  return node;
+}
+
+function nodeView(id, isEntry) {
+  const b = TRACE.boxes[id];
+  const term = b.terminal;
+  const flags = (b.flags || []).slice().sort(bySev);
+  const worst = flags.length ? sevOf(flags[0]) : null;
+  const unknown = unknownBox(b);
+  const grows = b._grows || [];
+  const cls = ["node", isEntry && "entry", unknown && "gap", term && term.end, worst && "flagged f-" + worst].filter(Boolean).join(" ");
+  const n = el("div", { class: cls, id: "box-" + id, tabindex: "0", role: "button", "data-tier": tierOf(b), "data-ends": stops(b) ? "" : null, style: `--c: var(--${tierOf(b)})`,
+      "aria-label": [b.label, isEntry && "entry point", TIER_NAME[tierOf(b)], unknown && "next step unknown", ...flags.map(f => `${sevOf(f)} flag: ${FLAG_NAME[f.type] || f.type}`), grows.length && `cost grows with ${grows.map(v => b.cost.vars[v].counts).join(" and ")}`].filter(Boolean).join(", ") },
+    term && term.end === "origin" ? el("span", { class: "glyph origin" }) : null,
+    el("span", { class: "lb", text: b.label }),
+    flags.length ? flagPill(flags[0], flags.length - 1) : null,
+    grows.length ? el("span", { class: "pill grows", text: `grows with ${grows.join(", ")}` }) : null,
+    term && term.end === "sink" ? el("span", { class: "glyph sink" }) : null);
+  n.addEventListener("click", () => openPanel(id));
+  n.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openPanel(id); } });
+  return withTip(n, () => [
+    el("div", { class: "mono", text: cut(b.title, 70) }),
+    flags.map(f => el("div", {}, el("span", { class: "sev " + sevOf(f) }), " ", f.lead || FLAG_NAME[f.type] || f.type)),
+    grows.map(v => el("div", { text: `grows with ${v}: ${b.cost.vars[v].counts}` })),
+    unknown ? el("div", { text: b.gap ? "Next step unknown" : "Unconfirmed whether anything acts on this later" }) : null,
+  ]);
+}
+
+function linkView(edge, extra) {
+  const e = edge || { kind: "call", await: false };
+  // An awaited handoff blocks its caller like a call; dashed means nobody waits.
+  const kind = e.kind === "async_handoff" && e.await ? "call" : e.kind;
+  const l = el("div", { class: ["link", EDGE_CLASS[kind], extra].filter(Boolean).join(" ") }, e.await ? el("span", { class: "aw" }) : null);
+  const how = e.await ? ", the caller waits" : e.kind === "async_handoff" ? ", nobody waits" : "";
+  return edge ? withTip(l, () => [el("div", { text: `${EDGE_TEXT[e.kind] || e.kind}${how}` }), e.label ? el("div", { text: first(e.label) }) : null]) : l;
+}
+
+function walkBoxes(seq, acc) {
+  for (const item of seq) {
+    if (item.box) { acc.push(item.box); }
+    else if (item.group) { walkBoxes(item.group.items, acc); }
+    else if (item.parallel) { item.parallel.lanes.forEach(l => walkBoxes(l, acc)); }
+    else if (item.branch) { item.branch.cases.forEach(c => walkBoxes(c.items || [], acc)); }
+  }
+  return acc;
+}
+
+function walkPaths(seq, where, acc) {
+  for (const item of seq) {
+    if (item.box) { acc[item.box] = where; }
+    else if (item.group) { walkPaths(item.group.items, item.group.label, acc); }
+    else if (item.parallel) {
+      const p = item.parallel;
+      const how = p.join === "none" ? " (background)" : p.join === "race" ? " (first wins)" : "";
+      p.lanes.forEach((l, k) => walkPaths(l, p.label + (p.lanes.length > 1 ? `, lane ${k + 1}` : "") + how, acc));
+    } else if (item.branch) {
+      item.branch.cases.forEach(c => walkPaths(c.items || [], `${item.branch.label} ${c.when}`, acc));
+    }
+  }
+  return acc;
+}
+
+function endsInSink(seq) {
+  const last = seq[seq.length - 1];
+  if (last && last.group) { return endsInSink(last.group.items); }
+  return !!(last && last.box && endsPath(TRACE.boxes[last.box]));
+}
+
+const firstEdge = (seq) => {
+  const x = seq[0];
+  return !x ? null : x.box ? TRACE.boxes[x.box].edge_in : x.group ? firstEdge(x.group.items) : null;
+};
+
+function foldSummary(ids) {
+  const byType = new Map();
+  ids.flatMap(id => TRACE.boxes[id].flags || []).sort(bySev).forEach(f => {
+    if (!byType.has(f.type)) { byType.set(f.type, { f, n: 0 }); }
+    byType.get(f.type).n++;
+  });
+  return [
+    el("span", { class: "strip", "aria-hidden": "true" }, ids.slice(0, STRIP_MAX).map(id => {
+      const b = TRACE.boxes[id];
+      return el("i", { class: unknownBox(b) ? "u" : null, style: `--c: var(--${tierOf(b)})` });
+    })),
+    ids.length > STRIP_MAX ? el("span", { text: `+${ids.length - STRIP_MAX}` }) : null,
+    [...byType.values()].map(({ f, n }) => el("span", { class: "pill " + sevOf(f) }, el("span", { class: "sev " + sevOf(f) }), FLAG_SHORT[f.type] || f.type, n > 1 ? ` x${n}` : "")),
+  ];
+}
+
+function setFold(g, on) {
+  g.classList.toggle("folded", on);
+  const b = g.querySelector(":scope > .ghead > .gname");
+  if (b) { b.setAttribute("aria-expanded", String(!on)); }
+}
+
+const stepsIn = (g) => [...g.querySelectorAll(".node")].filter(onPath).map(n => n.id.slice(4));
+
+function foldToggle(g, label, tipKids) {
+  return withTip(el("button", { class: "gname", "aria-expanded": "true", text: label, onclick: () => setFold(g, !g.classList.contains("folded")) }), tipKids);
+}
+
+function foldPill(g, name) {
+  const sum = el("span", { class: "fsum" });
+  const b = el("button", { class: "fold" + (name ? " phase" : ""), onclick: () => {
+    setFold(g, false);
+    const head = g.querySelector(":scope > .ghead > .gname");
+    if (head) { head.focus(); }
+  } }, name ? el("span", { class: "pname", text: name }) : null, sum);
+  b._fill = () => {
+    const ids = stepsIn(g);
+    sum.replaceChildren(...foldSummary(ids).flat().filter(Boolean));
+    b.setAttribute("aria-label", `${name ? name + ": " : ""}${plural(ids.length, "step")}, folded. Open`);
+  };
+  return withTip(b, () => {
+    const ids = stepsIn(g);
+    return [ids.slice(0, 8).map(id => el("div", { text: TRACE.boxes[id].label })), ids.length > 8 ? el("div", { text: `and ${ids.length - 8} more` }) : null];
+  });
+}
+
+function phaseView(p) {
+  const g = el("div", { class: "grp phase" });
+  g.append(
+    el("div", { class: "ghead" }, foldToggle(g, p.label, () => [el("div", { text: plural(stepsIn(g).length, "step") + "; click to fold" })])),
+    foldPill(g, p.label),
+    el("div", { class: "lanes" }, el("div", { class: "lane" }, seqView(p.items, false, false))));
+  return g;
+}
+
+function parallelView(p) {
+  const bg = p.join === "none";
+  const multi = p.lanes.length > 1;
+  const g = el("div", { class: "grp par" + (bg ? " bg" : "") });
+  const what = bg ? "Runs in the background; nobody waits for it."
+    : `${plural(p.lanes.length, "lane")} run at the same time; ${p.join === "race" ? "the first to finish wins" : "the next step waits for all of them"}.`;
+  g.append(...[
+    el("div", { class: "ghead" }, foldToggle(g, p.label, () => [el("div", { text: what }), p.detail ? el("div", { text: first(p.detail) }) : null]),
+      p.join === "race" ? el("span", { text: "first one wins" }) : null),
+    multi ? el("div", { class: "bar" }) : null,
+    foldPill(g),
+    el("div", { class: "lanes" }, p.lanes.map(l => el("div", { class: "lane" }, seqView(l, true, !bg && multi)))),
+    !bg && multi ? el("div", { class: "bar" }) : null].filter(Boolean));
+  return g;
+}
+
+function setPick(g, on) {
+  g.classList.toggle("pick", on);
+  const sel = g._opts[g._sel];
+  if (sel && g._opts.length > 1) { sel.setAttribute("aria-expanded", String(on)); }
+}
+
+function branchView(br) {
+  const g = el("div", { class: "grp branch" + (br.cases.length > 1 ? " multi" : "") });
+  const def = Math.max(0, br.cases.findIndex(c => c.default));
+  const order = [def, ...br.cases.map((_, j) => j).filter(j => j !== def)];
+  const lanes = order.map((j, k) => el("div", { class: "lane" + (k === 0 ? " sel" : "") }, seqView(br.cases[j].items || [], true, false)));
+  const opts = order.map((j, k) => withTip(el("button", { class: "opt" + (k === 0 ? " sel" : ""), "aria-pressed": String(k === 0), text: br.cases[j].when,
+    onclick: (ev) => {
+      ev.stopPropagation();
+      if (k === g._sel && !g.classList.contains("pick") && br.cases.length > 1) { setPick(g, true); }
+      else { g._select(k); }
+    } }), () => [el("div", { text: first(br.cases[j].detail || br.cases[j].when) }), el("div", { text: plural(walkBoxes(br.cases[j].items || [], []).length, "step") })]));
+  g._opts = opts;
+  g._sel = 0;
+  g._select = (k, quiet) => {
+    g._sel = k;
+    opts.forEach((o, i) => { o.classList.toggle("sel", i === k); o.setAttribute("aria-pressed", String(i === k)); o.removeAttribute("aria-expanded"); });
+    lanes.forEach((l, i) => l.classList.toggle("sel", i === k));
+    setPick(g, false);
+    if (!quiet) { recount(); }
+  };
+  const dia = el("button", { class: "dia", "aria-label": br.label + " Show the answers", onclick: () => setPick(g, !g.classList.contains("pick")) });
+  g.append(
+    el("div", { class: "ghead" }, withTip(dia, () => [el("div", { text: `${br.label} ${br.cases[order[g._sel]].when}` }), el("div", { text: "Click for the other answers" })]),
+      foldToggle(g, br.label, () => [el("div", { text: `Exactly one of ${br.cases.length} paths runs.` }), br.detail ? el("div", { text: first(br.detail) }) : null]),
+      el("span", { class: "opts", role: "group", "aria-label": br.label }, opts)),
+    foldPill(g), el("div", { class: "lanes" }, lanes));
+  return g;
+}
+
+function seqView(seq, leading, trailing) {
+  const out = el("div", { class: "seq" });
+  if (!seq.length) { out.append(linkView(null)); }
+  seq.forEach((item, i) => {
+    const lead = i > 0 || leading;
+    if (item.box) {
+      if (lead) { out.append(linkView(TRACE.boxes[item.box].edge_in)); }
+      out.append(nodeView(item.box, false));
+    } else if (item.group) {
+      if (lead) { out.append(linkView(firstEdge(item.group.items))); }
+      out.append(phaseView(item.group));
+    } else if (item.parallel && item.parallel.join === "none") {
+      out.append(el("div", { class: "fork" }, linkView(null, "grow"), parallelView(item.parallel)));
+    } else if (item.parallel) {
+      if (lead) { out.append(linkView(null)); }
+      out.append(parallelView(item.parallel));
+    } else if (item.branch) {
+      if (lead) { out.append(linkView(null)); }
+      out.append(branchView(item.branch));
+    }
+  });
+  if (trailing && !endsInSink(seq)) { out.append(linkView(null, "grow")); }
+  return out;
+}
+
+function laneEnds(seq) {
+  if (!seq) { return false; }
+  if ([...seq.children].some(c => c.matches(".grp.ends"))) { return true; }
+  let last = seq.lastElementChild;
+  if (last && last.matches(".link.grow")) { last = last.previousElementSibling; }
+  return !!last && last.matches(".node[data-ends]");
+}
+
+function markEnds() {
+  [...document.querySelectorAll("#flow .grp.branch, #flow .grp.phase")].reverse().forEach(g => {
+    const branch = g.classList.contains("branch");
+    const seq = g.querySelector(`:scope > .lanes > .lane${branch ? ".sel" : ""} > .seq`);
+    g.classList.toggle("ends", laneEnds(seq));
+    if (branch) { g.classList.toggle("empty", !!seq && !seq.querySelector(".node")); }
+  });
+}
+
+function onPath(node) {
+  for (let n = node; n && n.id !== "flow"; n = n.parentElement) {
+    if (n.classList.contains("lane") && n.parentElement.parentElement.classList.contains("branch") && !n.classList.contains("sel")) { return false; }
+    for (let s = n.previousElementSibling; s; s = s.previousElementSibling) {
+      if (s.classList.contains("ends")) { return false; }
+    }
+  }
+  return true;
+}
+
+function fact(k, n, word) {
+  const s = document.getElementById("fact-" + k);
+  if (s) { s.replaceChildren(el("b", { text: String(n) }), " " + word); }
+}
+
+function recount() {
+  markEnds();
+  visIds = [...document.querySelectorAll("#flow .node")].filter(onPath).map(n => n.id.slice(4));
+  const vis = visIds.map(id => TRACE.boxes[id]);
+  const net = vis.filter(b => b.edge_in && b.edge_in.kind === "network").length;
+  const db = vis.filter(b => b.db || b.layer === "db").length;
+  const unk = vis.filter(unknownBox).length;
+  const sevs = ["high", "medium", "low"].map(s => [s, vis.reduce((n, b) => n + (b.flags || []).filter(f => sevOf(f) === s).length, 0)]).filter(x => x[1]);
+  const flags = document.getElementById("fact-flags");
+  if (flags) {
+    flags.replaceChildren(...(sevs.length ? ["Flags", ...sevs.map(([s, n]) => el("span", { class: "sevn" }, el("span", { class: "sev " + s }), el("b", { text: String(n) }), " " + s))] : ["No flags"]));
+  }
+  fact("path", vis.length, vis.length === 1 ? "step" : "steps");
+  fact("net", net, net === 1 ? "network hop" : "network hops");
+  fact("db", db, db === 1 ? "query" : "queries");
+  fact("unknown", unk, unk === 1 ? "unknown step" : "unknown steps");
+  const ub = document.getElementById("fact-unknown");
+  if (ub) { ub.hidden = !unk; }
+  document.querySelectorAll("#flow .fold").forEach(p => p._fill());
+}
+
+// Rows a parallel shows when open: the items of its longest lane.
+const rowsIn = (g) => Math.max(0, ...[...g.querySelectorAll(":scope > .lanes > .lane > .seq")]
+  .map(s => [...s.children].filter(c => c.matches(".node, .grp, .fork")).length));
+
+// Only named groups fold: a folded branch case would be a block with no name.
+function defaultFold() {
+  document.querySelectorAll("#flow .grp").forEach(g => setFold(g, g.matches(".phase, .bg") || (g.matches(".par") && rowsIn(g) > FOLD_OVER)));
+}
+
+function reveal(id) {
+  const node = document.getElementById("box-" + id);
+  if (!node) { return null; }
+  for (let n = node.parentElement; n && n.id !== "flow"; n = n.parentElement) {
+    if (n.classList.contains("grp")) { setFold(n, false); }
+    const g = n.classList.contains("lane") ? n.parentElement.parentElement : null;
+    if (g && g._select && !n.classList.contains("sel")) { g._select([...n.parentElement.children].indexOf(n)); }
+  }
+  for (let n = node; n && n.id !== "flow"; n = n.parentElement) {
+    for (let s = n.previousElementSibling; s; s = s.previousElementSibling) {
+      if (!s.classList.contains("ends")) { continue; }
+      [s, ...s.querySelectorAll(".grp.branch.ends")].filter(x => x._select).forEach(x => {
+        const count = x.querySelectorAll(":scope > .lanes > .lane").length;
+        for (let k = 0; k < count && x.classList.contains("ends"); k++) { x._select(k); }
+      });
+    }
+  }
+  document.body.classList.remove("listmode");
+  syncButtons();
+  return node;
+}
+
+function goTo(id) {
+  const node = reveal(id);
+  if (!node) { return; }
+  openPanel(id);
+  node.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center", inline: "center" });
+}
+
+function nextUnknown() {
+  const ids = visIds.filter(id => unknownBox(TRACE.boxes[id]));
+  if (ids.length) { goTo(ids[unknownAt++ % ids.length]); }
+}
+
+function fieldsView(label, shape) {
+  if (!shape) { return null; }
+  return [el("div", {}, el("b", { text: label + ": " }), el("span", { class: "mono", text: shape.type || "" })),
+    (shape.fields || []).length ? el("div", { class: "fields" }, shape.fields.map(f => el("code", { text: f }))) : null];
+}
+
+function sampleView(s, label) {
+  if (!s) { return null; }
+  const v = typeof s.value === "string" ? s.value : JSON.stringify(s.value, null, 2);
+  const when = [s.environment && s.environment.split(":")[0], s.captured_at].filter(Boolean).join(", ");
+  return [el("div", { class: "src", text: `${label}, from ${s.capture}${when ? " (" + when + ")" : ""}` }), el("pre", { text: v })];
+}
+
+function section(title, open, ...kids) {
+  return el("details", open ? { open: "" } : {}, el("summary", { text: title }), kids);
+}
+
+function flagView(f, repo) {
+  return el("div", { class: "flag" },
+    el("div", {}, flagPill(f), " ", el("b", { text: FLAG_NAME[f.type] || f.type }), ` (${sevOf(f)})`),
+    el("p", { text: f.lead || first(f.detail) }),
+    section("More and evidence", false, f.detail ? el("p", { text: f.detail }) : null, (f.evidence || []).map(loc => el("div", { class: "meta" }, locLink(loc, repo)))));
+}
+
+const COST_BASIS = { code: "read from the code", library: "from how a library behaves, not read", unknown: "not settled by the code" };
+function costView(c) {
+  const vars = Object.entries(c.vars || {});
+  return section("How cost grows", false,
+    el("table", {}, [["Round trips", c.trips], ["Rows read", c.rows], ["CPU", c.cpu], ["Memory", c.memory]].map(([k, v]) => el("tr", {}, el("th", { text: k }), el("td", { class: "mono", text: v })))),
+    vars.length ? el("ul", {}, vars.map(([n, v]) => el("li", { text: `${n} = ${v.counts}; ${v.cap === "none" ? "no limit" : "limited by " + v.cap}` }))) : null,
+    el("p", { class: "meta", text: `Cost ${COST_BASIS[c.basis] || c.basis}.` }));
+}
+
+function openPanel(id) {
+  const b = TRACE.boxes[id];
+  const term = b.terminal;
+  const flags = (b.flags || []).slice().sort(bySev);
+  const e = b.edge_in || {};
+  const panel = document.getElementById("panel");
+  if (!panelOpen()) { opener = document.activeElement; }
+  current = id;
+  hideTip();
+  document.querySelectorAll(".node.sel").forEach(n => n.classList.remove("sel"));
+  const node = document.getElementById("box-" + id);
+  if (node) { node.classList.add("sel"); }
+  const samples = b._samples ? [["input", b._samples.input], ["output", b._samples.output], ["query plan", b._samples.explain]].filter(x => x[1]) : [];
+  panel.replaceChildren(...[
+    el("button", { class: "btn x", text: "Close", onclick: () => closePanel() }),
+    el("h3", { text: b.label }),
+    el("div", { class: "meta" }, swatch(tierOf(b)), `${TIER_NAME[tierOf(b)]}: ${b.layer.replace(/_/g, " ")}${id === TRACE.entry.box ? ", entry point" : ""}`),
+    el("div", { class: "meta" }, el("span", { class: "mono", text: b.title })),
+    b.loc ? el("div", { class: "meta" }, locLink(b.loc, b.repo)) : null,
+    b.gap ? section("Why the next step is unknown", true, el("p", { text: b.gap.why }), (b.gap.tried || []).length ? el("ul", {}, b.gap.tried.map(t => el("li", { text: t }))) : null) : null,
+    flags.length ? section(`Flags (${flags.length})`, true, flags.map(f => flagView(f, b.repo))) : null,
+    b.cost ? costView(b.cost) : null,
+    b.input || b.output ? section("In and out", false, fieldsView("In", b.input), fieldsView("Out", b.output)) : null,
+    term ? section((term.end === "origin" ? "Where this data starts" : "Where this path ends") + (b._unconfirmed ? " (unconfirmed)" : ""), false,
+      el("p", {}, el("b", { text: term.type.replace(/_/g, " ") + ". " }), term.why),
+      (term.continuations_checked || []).length ? el("table", {}, el("tr", {}, ["Checked", "How", "Result"].map(h => el("th", { text: h }))),
+        term.continuations_checked.map(c => el("tr", {}, el("td", { text: c.what }), el("td", { text: c.how }), el("td", { text: c.result })))) : null) : null,
+    b.db ? section("Query", false, el("pre", { text: b.db.query }),
+      el("ul", {}, el("li", { text: `Tables: ${(b.db.tables || []).join(", ")}` }), b.db.index ? el("li", { text: `Index: ${b.db.index}` }) : null,
+        el("li", { text: `Access: ${b.db.access.replace(/_/g, " ")}, from ${b.db.basis === "explain" ? "EXPLAIN on a captured run" : "reading the schema"}` }),
+        el("li", { text: `Runs: ${b.db.count}` }))) : null,
+    b.cache ? section("Cache", false, el("p", { text: `${b.cache.layer || ""} key ${b.cache.key}: ${b.cache.state}. ${b.cache.basis || ""}` })) : null,
+    (b.ops || []).length ? section(`What it does (${b.ops.length})`, false, el("ul", {}, b.ops.map(o => el("li", { text: o })))) : null,
+    samples.length ? section(`Captured data (${samples.length})`, false, samples.map(([label, s]) => sampleView(s, label))) : null,
+    section("How it is reached", false, el("p", { text: `${EDGE_TEXT[e.kind] || e.kind || "?"}${e.await ? ", the caller waits for it" : e.kind === "async_handoff" ? ", nobody waits for it" : ""}.` }), e.label ? el("p", { text: e.label }) : null),
+    b.ref ? section("Reuses", false, el("a", { href: "#", text: TRACE.boxes[b.ref] ? TRACE.boxes[b.ref].label : b.ref, onclick: (ev) => { ev.preventDefault(); goTo(b.ref); } })) : null,
+    b.notes ? section("Notes", false, el("p", { text: b.notes })) : null].filter(Boolean));
+  document.body.classList.add("panel-open");
+  panel.inert = false;
+  panel.scrollTop = 0;
+  panel.focus({ preventScroll: true });
+}
+
+function closePanel(refocus) {
+  if (!panelOpen()) { return; }
+  document.body.classList.remove("panel-open");
+  document.getElementById("panel").inert = true;
+  document.querySelectorAll(".node.sel").forEach(n => n.classList.remove("sel"));
+  if (refocus === false) { return; }
+  const box = document.getElementById("box-" + current);
+  const back = box && box.checkVisibility() ? box : opener;
+  if (back && back.isConnected) { back.focus({ preventScroll: true }); }
+}
+
+function toggleButton(text, onToggle) {
+  return el("button", { class: "btn", "aria-pressed": "false", text, onclick: (ev) => {
+    const on = ev.currentTarget.getAttribute("aria-pressed") !== "true";
+    ev.currentTarget.setAttribute("aria-pressed", String(on));
+    onToggle(on);
+  } });
+}
+
+function syncButtons() {
+  const list = document.getElementById("btn-list");
+  if (list) { list.setAttribute("aria-pressed", String(document.body.classList.contains("listmode"))); }
+}
+
+function resetView() {
+  closePanel(false);
+  document.querySelectorAll("#flow .grp.branch").forEach(g => g._select(0, true));
+  recount();
+  defaultFold();
+  document.body.classList.remove("listmode");
+  syncButtons();
+  scrollTo({ top: 0 });
+}
+
+function listView(order, paths) {
+  return el("table", {},
+    el("thead", {}, el("tr", {}, ["#", "Step", "Layer", "Reached by", "Where", "Flags", "Captured", "Code"].map(h => el("th", { text: h })))),
+    el("tbody", {}, order.map((id, i) => {
+      const b = TRACE.boxes[id];
+      const e = b.edge_in || {};
+      return el("tr", { tabindex: "0", onclick: () => openPanel(id), onkeydown: (ev) => { if (ev.key === "Enter") { ev.preventDefault(); openPanel(id); } } },
+        el("td", { text: String(i + 1) }),
+        el("td", {}, swatch(tierOf(b)), " ", b.label),
+        el("td", { text: `${TIER_NAME[tierOf(b)]}: ${b.layer.replace(/_/g, " ")}` }),
+        el("td", { text: e.kind ? `${EDGE_TEXT[e.kind] || e.kind}${e.await ? ", waits" : ""}` : "" }),
+        el("td", { text: paths[id] || "" }),
+        el("td", {}, (b.flags || []).slice().sort(bySev).map(f => [flagPill(f), ` ${sevOf(f)} `])),
+        el("td", { text: b._samples ? "yes" : "" }),
+        el("td", {}, b.loc ? locLink(b.loc, b.repo) : "unknown"));
+    })));
+}
+
+function keyItem(mark, text) { return el("span", { class: "key" }, mark, text); }
+
+function main() {
+  const t = TRACE;
+  const order = [...walkBoxes(t.upstream, []), t.entry.box, ...walkBoxes(t.downstream, [])];
+  const paths = { ...walkPaths(t.upstream, "", {}), [t.entry.box]: "Entry", ...walkPaths(t.downstream, "", {}) };
+  const caps = Object.entries(t.captures || {});
+  document.title = t.title;
+
+  const chips = el("div", { class: "flags" });
+  const summary = el("div", { class: "drop", hidden: "" }, el("ul", {}, (t.summary || []).map(x => el("li", { text: x }))));
+  const sources = el("div", { class: "drop", hidden: "" },
+    el("div", { text: `Entry: ${t.entry.text}. ${caps.length ? "Read from code and checked against the runtime captures below." : "Static: read from code, nothing was run."}` }),
+    el("b", { text: "Code read" }),
+    el("ul", {}, Object.values(t.repos).map(r => el("li", {},
+      r.url ? el("a", { href: `${r.url}/tree/${r.sha}`, target: "_blank", rel: "noopener", text: `${r.name}@${String(r.sha).slice(0, 8)}` }) : `${r.name}@${r.sha}`, r.ref ? ` (${r.ref})` : ""))),
+    caps.length ? [el("b", { text: "Runtime captures" }), el("ul", {}, caps.map(([id, c]) => el("li", {}, el("b", { text: id }), ` (${c.kind}, ${c.environment || ""}, ${c.captured_at}): ${c.how || ""}`)))] : null);
+  const strip = el("span", { class: "strip" }, ["fe", "other", "be", "data", "be", "other", "fe"].map(k => el("i", { style: `--c: var(--${k})` })));
+  const key = el("div", { class: "drop keys", hidden: "" },
+    keyItem(el("span", { class: "kbox stack" }), "folded block, click to open"),
+    keyItem(strip, "its steps in order, colored by layer"),
+    keyItem(el("span", { class: "link net" }), "network request"),
+    keyItem(el("span", { class: "link" }), "call"),
+    keyItem(el("span", { class: "link" }, el("span", { class: "aw" })), "the caller waits on async work or a round trip"),
+    keyItem(el("span", { class: "link async" }), "handed off, nobody waits"),
+    keyItem(el("span", { class: "link dot" }), "render, event or navigation"),
+    keyItem(el("span", { class: "kbox bg" }), "background work"),
+    keyItem(el("span", { class: "dia" }), "decision, one path runs"),
+    keyItem(el("span", { class: "glyph origin" }), "data starts"),
+    keyItem(el("span", { class: "glyph sink" }), "data lands (write or render)"),
+    keyItem(el("span", { class: "kbox gap" }), "next step unknown"),
+    keyItem(el("span", { class: "kbox ring" }), "flagged"),
+    keyItem([el("span", { class: "sev high" }), el("span", { class: "sev medium" }), el("span", { class: "sev low" })], "high, medium, low"));
+  const tiers = el("div", { class: "tiers" }, Object.entries(TIER_NAME).map(([k, name]) => el("button", { "aria-pressed": "false", title: "Shrink these steps", onclick: (ev) => {
+    const on = ev.currentTarget.getAttribute("aria-pressed") !== "true";
+    ev.currentTarget.setAttribute("aria-pressed", String(on));
+    document.querySelectorAll(`.node[data-tier="${k}"]`).forEach(n => { n.classList.toggle("mini", on); n.tabIndex = on ? -1 : 0; });
+  } }, swatch(k), name)));
+  const focusEntry = (ev) => {
+    ev.preventDefault();
+    const n = document.getElementById("box-" + t.entry.box);
+    n.scrollIntoView({ block: "center" });
+    n.focus({ preventScroll: true });
+  };
+
+  document.getElementById("top").append(...[
+    el("a", { class: "skip", href: "#box-" + t.entry.box, text: "Skip to entry", onclick: focusEntry }),
+    el("h1", { text: t.title }),
+    el("div", { class: "facts" }, el("span", { id: "fact-flags" }), el("span", { id: "fact-path" }), el("span", { id: "fact-net" }), el("span", { id: "fact-db" }),
+      el("button", { id: "fact-unknown", hidden: "", title: "Go to the next unknown step", onclick: nextUnknown })),
+    chips,
+    el("div", { class: "row" },
+      el("button", { class: "btn", text: "Reset", onclick: resetView }),
+      el("button", { class: "btn", id: "btn-list", "aria-pressed": "false", text: "List", onclick: () => { document.body.classList.toggle("listmode"); syncButtons(); } }),
+      (t.summary || []).length ? toggleButton("Summary", on => { summary.hidden = !on; }) : null,
+      toggleButton("Sources", on => { sources.hidden = !on; }),
+      toggleButton("Key", on => { key.hidden = !on; }),
+      tiers),
+    summary, sources, key].filter(Boolean));
+
+  const flow = el("div", { class: "seq" });
+  if (t.upstream.length) { flow.append(...seqView(t.upstream, false, false).children, linkView(t.boxes[t.entry.box].edge_in)); }
+  flow.append(nodeView(t.entry.box, true), ...seqView(t.downstream, true, false).children);
+  document.getElementById("flow").append(el("div", { class: "diagram" }, flow));
+  document.getElementById("list").append(listView(order, paths));
+  if ((t.notes || []).length) {
+    document.getElementById("foot").append(el("details", {}, el("summary", { text: `Notes (${t.notes.length})` }), el("ul", {}, t.notes.map(n => el("li", { text: n })))));
+  }
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape") { return; }
+    hideTip();
+    document.querySelectorAll("#flow .grp.branch.pick").forEach(g => setPick(g, false));
+    closePanel();
+  });
+  document.addEventListener("focusin", (ev) => {
+    const panel = document.getElementById("panel");
+    if (!panelOpen() || panel.contains(ev.target)) { return; }
+    const r = ev.target.getBoundingClientRect();
+    if ((r.left + r.right) / 2 > panel.getBoundingClientRect().left) { closePanel(false); }
+  });
+  recount();
+  defaultFold();
+
+  // Header chips: the worst flags on the path the page opens on; the rest behind "+N more".
+  const onPathNow = new Set(visIds);
+  const flagged = order.map((id, i) => ({ id, i, on: onPathNow.has(id), fs: (t.boxes[id].flags || []).slice().sort(bySev) })).filter(x => x.fs.length)
+    .sort((a, b) => (b.on - a.on) || bySev(a.fs[0], b.fs[0]) || a.i - b.i);
+  const worst = flagged.length && flagged[0].on ? sevOf(flagged[0].fs[0]) : null;
+  const top = flagged.filter(x => x.on && sevOf(x.fs[0]) === worst);
+  const rest = flagged.filter(x => !top.includes(x));
+  const chip = ({ id, fs }) => el("button", { class: "fchip", onclick: () => goTo(id) }, flagPill(fs[0], fs.length - 1), t.boxes[id].label);
+  const more = el("span", { class: "more", hidden: "" }, rest.map(chip));
+  const moreBtn = rest.length ? el("button", { class: "fchip plain", "aria-expanded": "false", text: `+${rest.length} more`, onclick: (ev) => {
+    more.hidden = !more.hidden;
+    ev.currentTarget.setAttribute("aria-expanded", String(!more.hidden));
+    ev.currentTarget.textContent = more.hidden ? `+${rest.length} more` : "Fewer";
+  } }) : null;
+  chips.append(...top.map(chip), more, ...[moreBtn].filter(Boolean));
+}
+main();
+</script>
+</body>
+</html>
