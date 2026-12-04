@@ -49,7 +49,7 @@ git clone https://github.com/openmotionai/trace-data
 cp -R trace-data/skills/trace-data ~/.claude/skills/
 ```
 
-Requirements: Python 3.9 or newer for the renderer (standard library only).
+Requirements: Python 3.9 or newer for the renderer (standard library only), and the `gh` CLI signed in, so the trace can search the entry repo's GitHub org.
 
 ## Usage
 
@@ -80,12 +80,13 @@ The output is a `trace.json` plus the rendered `trace.html`. Claude gives you th
 The skill is method only. It holds no knowledge of any codebase. Each run derives everything from your request and the code.
 
 1. **Resolve the entry** to a file and line.
-2. **Pin the code.** Every repo the path crosses is read from a snapshot at a recorded SHA, so the page cites the exact code it describes.
-3. **List the inputs**: every value the entry reads and every condition that decides whether it can run at all. Each one becomes an upstream lane.
-4. **Walk the path.** Past about 30 boxes, the path is split at process crossings and each segment goes to its own subagent.
-5. **Render** until the validator prints 0 errors. The renderer rejects labels that are too long, sequences that are too deep, missing citations, symbols not found on their line, costs with undefined variables, and more.
-6. **Verify.** Fresh subagents try to refute each box against its cited line, and a completeness critic hunts for missing inputs, early endings and negatives that have no search behind them. Only corrections the code confirms are applied, and this repeats until a round finds no wrong or misleading claim. Don't skip it: the Jellyfin draft had 11 wrong or misleading boxes in its first round.
-7. **Hand over** the page, a summary, the top flags and the gaps.
+2. **Find the repos.** An app usually spans several repos. At each hop that leaves a repo (a request, a package import, a gateway or deploy config, a trigger), the trace searches the entry repo's GitHub org for the other side and confirms it with a manifest or deploy config.
+3. **Pin the code.** Every repo the path crosses is read from a snapshot at a recorded SHA, so the page cites the exact code it describes.
+4. **List the inputs**: every value the entry reads and every condition that decides whether it can run at all. Each one becomes an upstream lane.
+5. **Walk the path.** Past about 30 boxes, the path is split at process crossings and each segment goes to its own subagent.
+6. **Render** until the validator prints 0 errors. The renderer rejects labels that are too long, sequences that are too deep, missing citations, symbols not found on their line, costs with undefined variables, and more.
+7. **Verify.** Fresh subagents try to refute each box against its cited line, and a completeness critic hunts for missing inputs, early endings and negatives that have no search behind them. Only corrections the code confirms are applied, and this repeats until a round finds no wrong or misleading claim. Don't skip it: the Jellyfin draft had 11 wrong or misleading boxes in its first round.
+8. **Hand over** the page, a summary, the top flags and the gaps.
 
 [SKILL.md](skills/trace-data/SKILL.md) is the procedure and [format.md](skills/trace-data/format.md) is the trace format.
 
