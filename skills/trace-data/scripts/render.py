@@ -74,7 +74,9 @@ class Checker:
         self._captures = {}
 
     def err(self, where, msg):
-        self.errors.append(f"{where}: {msg}")
+        line = f"{where}: {msg}"
+        if line not in self.errors:
+            self.errors.append(line)
 
     def check_label(self, where, text, limit=LABEL_MAX, question=False):
         """Everything the diagram shows without a click: short plain words. Code names and detail go elsewhere."""
@@ -393,7 +395,10 @@ class Checker:
                 before()
             return
         last, w = seq[-1], f"{where}[{len(seq) - 1}]"
-        prev = lambda: self.check_end(seq[:-1], where, before)
+
+        def prev():
+            self.check_end(seq[:-1], where, before)
+
         if "box" in last:
             self.end_box(last["box"], w)
         elif "group" in last:
@@ -417,7 +422,8 @@ class Checker:
             par = item.get("parallel") or {}
             for j, lane in enumerate(par.get("lanes") or []):
                 if par.get("join") == "none":
-                    self.check_end(lane, f"{w}.lanes[{j}]")
+                    wl = f"{w}.lanes[{j}]"
+                    self.check_end(lane, wl, lambda wl=wl: self.err(wl, "background lane holds only background forks; end it at a sink or gap"))
                 self.check_forks(lane, f"{w}.lanes[{j}]")
             for j, case in enumerate((item.get("branch") or {}).get("cases") or []):
                 self.check_forks(case.get("items"), f"{w}.cases[{j}]")
