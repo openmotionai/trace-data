@@ -422,6 +422,26 @@ class RenderTest(unittest.TestCase):
         self.trace["boxes"].pop("g")
         self.assert_error(self.trace, "path ends at 'e'")
 
+    def test_branch_case_of_only_a_fork_ends_where_the_branch_starts(self):
+        at = {"repo": "web", "file": "src/a.ts", "line": 2, "symbol": "fetch"}
+        self.trace["boxes"]["g"] = box("g", 3, "return")
+
+        def fork(bid):
+            return {"parallel": {"label": "Log it", "join": "none", "lanes": [[{"box": bid}]]}}
+
+        for bid in ("h", "k"):
+            self.trace["boxes"][bid] = sink(box(bid, 3, "res.json"))
+        self.trace["downstream"] = [{"box": "g"}, {"branch": {"label": "Ready?", "at": at, "cases": [
+            {"when": "yes", "default": True, "items": [{"box": "f"}]}, {"when": "no", "items": [fork("h")]},
+            {"when": "later", "items": [fork("k")]}]}}]
+        self.assertEqual(len([e for e in self.errors(self.trace) if "path ends at 'g'" in e]), 1)
+
+    def test_background_lane_of_only_forks_is_error(self):
+        self.trace["boxes"]["h"] = sink(box("h", 3, "res.json"))
+        inner = {"parallel": {"label": "Log it", "join": "none", "lanes": [[{"box": "h"}]]}}
+        self.trace["downstream"] = [{"parallel": {"label": "Sync", "join": "none", "lanes": [[inner]]}}, {"box": "f"}]
+        self.assert_error(self.trace, "only background forks")
+
     def test_non_object_item_is_error(self):
         self.trace["downstream"] = ["boxes", {"box": "f"}]
         self.assert_error(self.trace, "must be an object")
