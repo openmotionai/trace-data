@@ -25,7 +25,9 @@ JOINS = {"all", "race", "none"}
 COST_BASIS = {"code", "library", "unknown"}
 BIG_O = re.compile(r"O\(([A-Za-z0-9 +*^()/,]+)\)")
 COUNT = re.compile(r"[A-Za-z0-9 +*]+")
-SYMBOL_WINDOW = 2
+SYMBOL_WINDOW, SYMBOL_MIN = 2, 3
+SECRET_HEADERS = {"authorization", "cookie", "set-cookie", "cookies"}
+SECRET_LINE = re.compile(r"(?im)^\s*(authorization|cookie|set-cookie)\s*:")
 LABEL_MAX, CASE_MAX, LABEL_WORDS = 30, 20, 5
 SUMMARY_LINES, SUMMARY_MAX = 5, 120
 SEQ_MAX, LEAD_WORDS = 8, 20
@@ -45,6 +47,18 @@ def json_text(node):
         except ValueError:
             return node
     return node
+
+
+def has_credentials(node):
+    """True when a sample holds an auth header or cookie, which must not reach a shared page."""
+    if isinstance(node, dict):
+        if str(node.get("name", "")).lower() in SECRET_HEADERS:
+            return True
+        return any((k.lower() in SECRET_HEADERS and v) or has_credentials(v) for k, v in node.items())
+    if isinstance(node, list):
+        return any(has_credentials(v) for v in node)
+    return isinstance(node, str) and bool(SECRET_LINE.search(node))
+
 
 class Checker:
     def __init__(self, trace, base_dir):
@@ -103,6 +117,9 @@ class Checker:
         if not symbol:
             self.err(where, "loc.symbol missing")
             return
+        if len(symbol) < SYMBOL_MIN:
+            self.err(where, f"loc.symbol {symbol!r} too short to prove the line (min {SYMBOL_MIN} chars)")
+            return
         lo, hi = max(0, line - 1 - SYMBOL_WINDOW), min(len(lines), line + SYMBOL_WINDOW)
         if not any(symbol in l for l in lines[lo:hi]):
             self.err(where, f"symbol {symbol!r} not found near {loc['repo']}:{loc['file']}:{line} "
@@ -124,6 +141,9 @@ class Checker:
             self.err(where, f"capture file not found: {path}")
             return None
         if "pointer" in ref:
+            if not ref["pointer"].startswith("/"):
+                self.err(where, f"pointer {ref['pointer']!r} must start with /")
+                return None
             if path not in self._captures:
                 with open(path, encoding="utf-8") as f:
                     self._captures[path] = json.load(f)
@@ -207,7 +227,9 @@ class Checker:
         resolved = {}
         for side, ref in (box.get("samples") or {}).items():
             value = self.capture_value(f"{w} samples.{side}", ref)
-            if value is not None:
+            if value is not None and has_credentials(value):
+                self.err(f"{w} samples.{side}", "sample holds credentials (Authorization or Cookie); point at a part without them")
+            elif value is not None:
                 cap = self.trace["captures"][ref["capture"]]
                 resolved[side] = {"value": value, "capture": ref["capture"], "environment": cap.get("environment"),
                                   "captured_at": cap.get("captured_at")}
@@ -295,6 +317,9 @@ class Checker:
             self.err(where, f"{len(seq)} items in one sequence (max {SEQ_MAX}): wrap runs of steps in named groups")
         for i, item in enumerate(seq):
             w = f"{where}[{i}]"
+            if not isinstance(item, dict):
+                self.err(w, f"item must be an object, not {item!r}")
+                continue
             kinds = [k for k in ("box", "parallel", "branch", "group") if k in item]
             if len(kinds) != 1:
                 self.err(w, "item must have exactly one of box, parallel, branch, group")
@@ -362,7 +387,9 @@ class Checker:
                 if not case.get("items"):
                     self.err(f"{w}.cases[{j}]", f"case '{case.get('when')}' ends the path with no sink or gap")
                 self.check_end(case.get("items"), f"{w}.cases[{j}]")
-        elif last.get("parallel", {}).get("join") != "none":
+        elif last.get("parallel", {}).get("join") == "none":
+            self.check_end(seq[:-1], where)
+        else:
             for j, lane in enumerate(last["parallel"].get("lanes") or []):
                 self.check_end(lane, f"{w}.lanes[{j}]")
 
@@ -412,7 +439,8 @@ class Checker:
         if not self.errors:
             self.check_end(t["downstream"], "downstream")
             self.check_forks(t["downstream"], "downstream")
-        for bid in t["boxes"]:
+        for bid, box in t["boxes"].items():
+            box["_ends"], box["_stops"] = self.ends(bid), self.ends_in_sink([{"box": bid}])
             if bid not in placed:
                 self.err(f"box {bid}", "never placed in upstream or downstream")
 

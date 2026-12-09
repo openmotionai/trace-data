@@ -399,6 +399,35 @@ class RenderTest(unittest.TestCase):
             {"when": "yes", "items": []}, {"when": "no", "items": []}]}}, {"box": "f"}]
         self.assert_error(self.trace, "no steps in any case")
 
+    def test_sample_with_credentials_is_error(self):
+        with open(os.path.join(self.dir, "cap.json"), "w") as f:
+            json.dump({"req": {"headers": [{"name": "Authorization", "value": "Bearer x"}]}, "raw": "GET /\nCookie: s=1"}, f)
+        for pointer in ("/req", "/raw"):
+            self.trace["boxes"]["f"]["samples"] = {"input": {"capture": "c1", "pointer": pointer}}
+            self.assert_error(self.trace, "credentials")
+
+    def test_pointer_must_start_with_slash(self):
+        self.trace["boxes"]["f"]["samples"] = {"output": {"capture": "c1", "pointer": "items"}}
+        self.assert_error(self.trace, "must start with /")
+
+    def test_path_before_a_trailing_background_fork_must_end(self):
+        self.trace["boxes"]["g"] = box("g", 3, "return")
+        self.trace["downstream"] = [{"box": "g"}, {"parallel": {"label": "Log it", "join": "none", "lanes": [[{"box": "f"}]]}}]
+        self.assert_error(self.trace, "neither a sink nor a gap")
+
+    def test_non_object_item_is_error(self):
+        self.trace["downstream"] = ["boxes", {"box": "f"}]
+        self.assert_error(self.trace, "must be an object")
+
+    def test_symbol_needs_three_characters(self):
+        self.trace["boxes"]["f"]["loc"]["symbol"] = "a"
+        self.assert_error(self.trace, "too short")
+
+    def test_path_ends_are_marked_for_the_page(self):
+        self.assertEqual(self.errors(self.trace), [])
+        self.assertTrue(self.trace["boxes"]["f"]["_ends"] and self.trace["boxes"]["f"]["_stops"])
+        self.assertFalse(self.trace["boxes"]["e"]["_ends"] or self.trace["boxes"]["e"]["_stops"])
+
 
 if __name__ == "__main__":
     unittest.main()

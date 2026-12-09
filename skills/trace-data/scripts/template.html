@@ -235,10 +235,6 @@ const tierOf = (b) => {
 };
 const swatch = (tier) => el("span", { class: "sw", "data-tier": tier, style: `--c: var(--${tier})` });
 const flagPill = (f, more) => el("span", { class: "pill " + sevOf(f) }, el("span", { class: "sev " + sevOf(f) }), FLAG_SHORT[f.type] || f.type, more ? ` +${more}` : "");
-// Mirrors render.py ends(): a sink or a gap, on the box or on the box it reuses.
-const endsPath = (b) => [b, TRACE.boxes[b.ref] || {}].some(x => x.gap || (x.terminal && x.terminal.end === "sink"));
-// Mirrors render.py ends_in_sink(): only a sink with no found continuation stops the path.
-const stops = (b) => !!(b.terminal && b.terminal.end === "sink" && !(b.terminal.continuations_checked || []).some(c => c.result === "found"));
 const panelOpen = () => document.body.classList.contains("panel-open");
 const unknownBox = (b) => !!(b.gap || b._unconfirmed);
 
@@ -286,7 +282,7 @@ function nodeView(id, isEntry) {
   const unknown = unknownBox(b);
   const grows = b._grows || [];
   const cls = ["node", isEntry && "entry", unknown && "gap", term && term.end, worst && "flagged f-" + worst].filter(Boolean).join(" ");
-  const n = el("div", { class: cls, id: "box-" + id, tabindex: "0", role: "button", "data-tier": tierOf(b), "data-ends": stops(b) ? "" : null, style: `--c: var(--${tierOf(b)})`,
+  const n = el("div", { class: cls, id: "box-" + id, tabindex: "0", role: "button", "data-tier": tierOf(b), "data-ends": b._stops ? "" : null, style: `--c: var(--${tierOf(b)})`,
       "aria-label": [b.label, isEntry && "entry point", TIER_NAME[tierOf(b)], unknown && "next step unknown", ...flags.map(f => `${sevOf(f)} flag: ${FLAG_NAME[f.type] || f.type}`), grows.length && `cost grows with ${grows.map(v => b.cost.vars[v].counts).join(" and ")}`].filter(Boolean).join(", ") },
     term && term.end === "origin" ? el("span", { class: "glyph origin" }) : null,
     el("span", { class: "lb", text: b.label }),
@@ -340,7 +336,7 @@ function walkPaths(seq, where, acc) {
 function endsInSink(seq) {
   const last = seq[seq.length - 1];
   if (last && last.group) { return endsInSink(last.group.items); }
-  return !!(last && last.box && endsPath(TRACE.boxes[last.box]));
+  return !!(last && last.box && TRACE.boxes[last.box]._ends);
 }
 
 const firstEdge = (seq) => {
