@@ -336,6 +336,7 @@ function walkPaths(seq, where, acc) {
 function endsInSink(seq) {
   const last = seq[seq.length - 1];
   if (last && last.group) { return endsInSink(last.group.items); }
+  if (last && last.parallel && last.parallel.join === "none") { return endsInSink(seq.slice(0, -1)); }
   return !!(last && last.box && TRACE.boxes[last.box]._ends);
 }
 

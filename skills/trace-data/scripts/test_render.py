@@ -401,10 +401,13 @@ class RenderTest(unittest.TestCase):
 
     def test_sample_with_credentials_is_error(self):
         with open(os.path.join(self.dir, "cap.json"), "w") as f:
-            json.dump({"req": {"headers": [{"name": "Authorization", "value": "Bearer x"}]}, "raw": "GET /\nCookie: s=1"}, f)
-        for pointer in ("/req", "/raw"):
+            json.dump({"req": {"headers": [{"name": "Authorization", "value": "Bearer x"}], "cookies": [{"name": "sid", "value": "a"}]},
+                       "raw": "GET /\nCookie: s=1", "tok": "Bearer abc.def", "item": {"name": "Cookies", "price": 3}}, f)
+        for pointer in ("/req", "/raw", "/req/headers/0/value", "/req/cookies/0", "/tok"):
             self.trace["boxes"]["f"]["samples"] = {"input": {"capture": "c1", "pointer": pointer}}
             self.assert_error(self.trace, "credentials")
+        self.trace["boxes"]["f"]["samples"] = {"input": {"capture": "c1", "pointer": "/item"}}
+        self.assertEqual(self.errors(self.trace), [])
 
     def test_pointer_must_start_with_slash(self):
         self.trace["boxes"]["f"]["samples"] = {"output": {"capture": "c1", "pointer": "items"}}
@@ -414,6 +417,9 @@ class RenderTest(unittest.TestCase):
         self.trace["boxes"]["g"] = box("g", 3, "return")
         self.trace["downstream"] = [{"box": "g"}, {"parallel": {"label": "Log it", "join": "none", "lanes": [[{"box": "f"}]]}}]
         self.assert_error(self.trace, "neither a sink nor a gap")
+        self.trace["downstream"] = self.trace["downstream"][1:]
+        self.trace["boxes"].pop("g")
+        self.assert_error(self.trace, "path ends at 'e'")
 
     def test_non_object_item_is_error(self):
         self.trace["downstream"] = ["boxes", {"box": "f"}]

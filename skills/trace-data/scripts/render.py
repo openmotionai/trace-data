@@ -27,7 +27,7 @@ BIG_O = re.compile(r"O\(([A-Za-z0-9 +*^()/,]+)\)")
 COUNT = re.compile(r"[A-Za-z0-9 +*]+")
 SYMBOL_WINDOW, SYMBOL_MIN = 2, 3
 SECRET_HEADERS = {"authorization", "cookie", "set-cookie", "cookies"}
-SECRET_LINE = re.compile(r"(?im)^\s*(authorization|cookie|set-cookie)\s*:")
+SECRET_LINE = re.compile(r"(?im)^\s*(authorization|cookie|set-cookie)\s*:|\bbearer\s+\S")
 LABEL_MAX, CASE_MAX, LABEL_WORDS = 30, 20, 5
 SUMMARY_LINES, SUMMARY_MAX = 5, 120
 SEQ_MAX, LEAD_WORDS = 8, 20
@@ -49,11 +49,15 @@ def json_text(node):
     return node
 
 
+def is_secret_header(node):
+    return isinstance(node, dict) and "value" in node and str(node.get("name", "")).lower() in SECRET_HEADERS
+
+
 def has_credentials(node):
     """True when a sample holds an auth header or cookie, which must not reach a shared page."""
+    if is_secret_header(node):
+        return True
     if isinstance(node, dict):
-        if str(node.get("name", "")).lower() in SECRET_HEADERS:
-            return True
         return any((k.lower() in SECRET_HEADERS and v) or has_credentials(v) for k, v in node.items())
     if isinstance(node, list):
         return any(has_credentials(v) for v in node)
@@ -117,7 +121,7 @@ class Checker:
         if not symbol:
             self.err(where, "loc.symbol missing")
             return
-        if len(symbol) < SYMBOL_MIN:
+        if not isinstance(symbol, str) or len(symbol) < SYMBOL_MIN:
             self.err(where, f"loc.symbol {symbol!r} too short to prove the line (min {SYMBOL_MIN} chars)")
             return
         lo, hi = max(0, line - 1 - SYMBOL_WINDOW), min(len(lines), line + SYMBOL_WINDOW)
@@ -141,7 +145,7 @@ class Checker:
             self.err(where, f"capture file not found: {path}")
             return None
         if "pointer" in ref:
-            if not ref["pointer"].startswith("/"):
+            if not isinstance(ref["pointer"], str) or not ref["pointer"].startswith("/"):
                 self.err(where, f"pointer {ref['pointer']!r} must start with /")
                 return None
             if path not in self._captures:
@@ -151,6 +155,9 @@ class Checker:
             for part in ref["pointer"].split("/")[1:]:
                 part = part.replace("~1", "/").replace("~0", "~")
                 node = json_text(node)
+                if isinstance(node, dict) and (part.lower() in SECRET_HEADERS or is_secret_header(node)):
+                    self.err(where, "sample holds credentials (Authorization or Cookie); point at a part without them")
+                    return None
                 if isinstance(node, list) and part.isdigit() and int(part) < len(node):
                     node = node[int(part)]
                 elif isinstance(node, dict) and part in node:
@@ -372,9 +379,13 @@ class Checker:
         target = self.trace["boxes"].get(box.get("ref")) or {}
         return any(b.get("gap") or (b.get("terminal") or {}).get("end") == "sink" for b in (box, target))
 
-    def check_end(self, seq, where):
+    def check_end(self, seq, where, before=None):
         """The last item of a downstream path says why the path ends: a sink or a gap."""
-        if not isinstance(seq, list) or not seq:
+        if not isinstance(seq, list):
+            return
+        if not seq:
+            if before and not self.ends(before):
+                self.err(where, f"path ends at '{before}', which is neither a sink nor a gap")
             return
         last, w = seq[-1], f"{where}[{len(seq) - 1}]"
         if "box" in last:
@@ -388,7 +399,7 @@ class Checker:
                     self.err(f"{w}.cases[{j}]", f"case '{case.get('when')}' ends the path with no sink or gap")
                 self.check_end(case.get("items"), f"{w}.cases[{j}]")
         elif last.get("parallel", {}).get("join") == "none":
-            self.check_end(seq[:-1], where)
+            self.check_end(seq[:-1], where, before)
         else:
             for j, lane in enumerate(last["parallel"].get("lanes") or []):
                 self.check_end(lane, f"{w}.lanes[{j}]")
@@ -437,7 +448,7 @@ class Checker:
         self.walk(t["upstream"], "upstream", placed)
         self.walk(t["downstream"], "downstream", placed)
         if not self.errors:
-            self.check_end(t["downstream"], "downstream")
+            self.check_end(t["downstream"], "downstream", entry.get("box"))
             self.check_forks(t["downstream"], "downstream")
         for bid, box in t["boxes"].items():
             box["_ends"], box["_stops"] = self.ends(bid), self.ends_in_sink([{"box": bid}])
