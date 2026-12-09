@@ -421,10 +421,10 @@ class Checker:
             w = f"{where}[{i}]"
             par = item.get("parallel") or {}
             for j, lane in enumerate(par.get("lanes") or []):
+                wl = f"{w}.lanes[{j}]"
                 if par.get("join") == "none":
-                    wl = f"{w}.lanes[{j}]"
-                    self.check_end(lane, wl, lambda wl=wl: self.err(wl, "background lane holds only background forks; end it at a sink or gap"))
-                self.check_forks(lane, f"{w}.lanes[{j}]")
+                    self.check_end(lane, wl, lambda wl=wl: self.err(wl, "background lane is empty or holds only background forks; end it at a sink or gap"))
+                self.check_forks(lane, wl)
             for j, case in enumerate((item.get("branch") or {}).get("cases") or []):
                 self.check_forks(case.get("items"), f"{w}.cases[{j}]")
             self.check_forks((item.get("group") or {}).get("items"), f"{w}.group")
