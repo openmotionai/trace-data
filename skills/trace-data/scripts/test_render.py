@@ -422,6 +422,17 @@ class RenderTest(unittest.TestCase):
         self.trace["boxes"].pop("g")
         self.assert_error(self.trace, "path ends at 'e'")
 
+    def test_branch_case_of_only_a_fork_ends_where_the_branch_starts(self):
+        at = {"repo": "web", "file": "src/a.ts", "line": 2, "symbol": "fetch"}
+        self.trace["boxes"]["g"] = box("g", 3, "return")
+        self.trace["boxes"]["h"] = sink(box("h", 4, "}"))
+        self.trace["boxes"]["h"]["loc"]["symbol"] = "res.json"
+        self.trace["boxes"]["h"]["loc"]["line"] = 3
+        fork = {"parallel": {"label": "Log it", "join": "none", "lanes": [[{"box": "h"}]]}}
+        self.trace["downstream"] = [{"box": "g"}, {"branch": {"label": "Ready?", "at": at, "cases": [
+            {"when": "yes", "default": True, "items": [{"box": "f"}]}, {"when": "no", "items": [fork]}]}}]
+        self.assert_error(self.trace, "path ends at 'g'")
+
     def test_non_object_item_is_error(self):
         self.trace["downstream"] = ["boxes", {"box": "f"}]
         self.assert_error(self.trace, "must be an object")

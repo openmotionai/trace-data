@@ -379,30 +379,36 @@ class Checker:
         target = self.trace["boxes"].get(box.get("ref")) or {}
         return any(b.get("gap") or (b.get("terminal") or {}).get("end") == "sink" for b in (box, target))
 
+    def end_box(self, bid, where):
+        if not self.ends(bid):
+            self.err(where, f"path ends at '{bid}', which is neither a sink nor a gap")
+
     def check_end(self, seq, where, before=None):
-        """The last item of a downstream path says why the path ends: a sink or a gap."""
+        """The last item of a downstream path says why the path ends: a sink or a gap.
+        before checks the path leading into seq, for when seq holds only background forks."""
         if not isinstance(seq, list):
             return
         if not seq:
-            if before and not self.ends(before):
-                self.err(where, f"path ends at '{before}', which is neither a sink nor a gap")
+            if before:
+                before()
             return
         last, w = seq[-1], f"{where}[{len(seq) - 1}]"
+        prev = lambda: self.check_end(seq[:-1], where, before)
         if "box" in last:
-            if not self.ends(last["box"]):
-                self.err(w, f"path ends at '{last['box']}', which is neither a sink nor a gap")
+            self.end_box(last["box"], w)
         elif "group" in last:
-            self.check_end(last["group"].get("items"), f"{w}.group")
+            self.check_end(last["group"].get("items"), f"{w}.group", prev)
         elif "branch" in last:
             for j, case in enumerate(last["branch"].get("cases") or []):
                 if not case.get("items"):
                     self.err(f"{w}.cases[{j}]", f"case '{case.get('when')}' ends the path with no sink or gap")
-                self.check_end(case.get("items"), f"{w}.cases[{j}]")
+                else:
+                    self.check_end(case["items"], f"{w}.cases[{j}]", prev)
         elif last.get("parallel", {}).get("join") == "none":
-            self.check_end(seq[:-1], where, before)
+            prev()
         else:
             for j, lane in enumerate(last["parallel"].get("lanes") or []):
-                self.check_end(lane, f"{w}.lanes[{j}]")
+                self.check_end(lane, f"{w}.lanes[{j}]", prev)
 
     def check_forks(self, seq, where):
         """Each background lane (join none) is its own path and must end too."""
@@ -448,7 +454,7 @@ class Checker:
         self.walk(t["upstream"], "upstream", placed)
         self.walk(t["downstream"], "downstream", placed)
         if not self.errors:
-            self.check_end(t["downstream"], "downstream", entry.get("box"))
+            self.check_end(t["downstream"], "downstream", lambda: self.end_box(entry["box"], "downstream"))
             self.check_forks(t["downstream"], "downstream")
         for bid, box in t["boxes"].items():
             box["_ends"], box["_stops"] = self.ends(bid), self.ends_in_sink([{"box": bid}])
